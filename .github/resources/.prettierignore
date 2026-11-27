@@ -14,7 +14,7 @@
 ../skills/
 
 # Generated graphify knowledge graph (see graphify-out/GRAPH_REPORT.md).
-../graphify-out/
+**/graphify-out/
 
 # Build directories (CMake/Conan generated)
 **/build/
