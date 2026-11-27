@@ -13,6 +13,9 @@
 # Agent skills use compact Markdown tables to avoid unnecessary context tokens.
 ../skills/
 
+# Generated graphify knowledge graph (see graphify-out/GRAPH_REPORT.md).
+../graphify-out/
+
 # Build directories (CMake/Conan generated)
 **/build/
 **/build-*/

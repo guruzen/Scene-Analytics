@@ -1,0 +1,4 @@
+# Generated graphify output: commit only the graph, report and manifest.
+cache/
+.graphify_partition_cache.json
+.graphify_root

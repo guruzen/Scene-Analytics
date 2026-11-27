@@ -59,6 +59,7 @@ path = [
   "control-api/**",
   "modern-ui/**",
   "docs/ux/operations-v2/**",
+  "graphify-out/**",
   "kubernetes/scenescape-chart/templates/keycloak/**",
   "kubernetes/scenescape-chart/templates/modern-ui/**",
   "kubernetes/scenescape-chart/templates/native/**",
