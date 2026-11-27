@@ -16,6 +16,10 @@ For project-wide conventions, read [`.github/copilot-instructions.md`](../../.gi
 
 **Do not duplicate** policy from that file or from skills. Use short pointers only in Cursor rules.
 
+## SDLC gate (before planning or building)
+
+Read [`.github/skills/sdlc/SKILL.md`](../../.github/skills/sdlc/SKILL.md) and follow it: classify the change, honor [`docs/sdlc/agent-guardrails.md`](../../docs/sdlc/agent-guardrails.md), and produce the artifacts the class requires. The process is canonical in [`docs/sdlc/`](../../docs/sdlc/README.md).
+
 ## Skills
 
 When the task touches a language, build system, tests, security, or documentation, discover and read the relevant `SKILL.md` under [`.github/skills/`](../../.github/skills/) (browse the directory or follow routing in `copilot-instructions.md`). Do not assume a fixed list of skill files.
