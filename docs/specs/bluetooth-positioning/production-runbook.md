@@ -163,6 +163,33 @@ Bluetooth control-plane and high-rate tables use the
    stale counts.
 8. Enable spatial events/fusion only after base positioning is stable.
 
+Normal native API startup (`python -m scenescape_api.cli serve`) now runs the
+same non-destructive migration as `cli migrate` before opening its listener.
+PostgreSQL migrations are serialized in a single transaction, including
+concurrent API starts or Helm migration init containers. Missing tables and
+indexes are created; existing resources and Bluetooth data are retained.
+
+`GET /api/v1/health` is readiness, not just database connectivity. An
+incomplete or inaccessible schema returns HTTP 503; `GET /healthz` remains
+the independent liveness check. If a Bluetooth table or column disappears
+while serving, scene bundle/live requests preserve non-Bluetooth data and
+mark the overlay unavailable; Bluetooth management returns HTTP 503 with
+`detail.code: schema_incomplete`. Review the native API startup logs and
+database schema before re-enabling positioning.
+
+For an existing native Compose deployment, back up the database, then rebuild
+and restart using the normal lifecycle commands:
+
+```bash
+./scenescape.sh build --skip-processing-build
+./scenescape.sh restart
+```
+
+For diagnosing a migration failure, run the existing `migrate` CLI in the native
+API container against the deployed database. Missing columns in existing tables
+or duplicate resource identifiers require investigation; the migration refuses
+to report readiness instead of deleting or rewriting existing data.
+
 ## Rollback
 
 Preferred rollback is non-destructive:

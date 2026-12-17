@@ -12,19 +12,21 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from .auth import Principal, current_principal, issue_token, service_principal, verify_service
 from .asset_service import cleanup_replaced_asset_media, create_asset, delete_asset, update_asset
 from .bluetooth_api import router as bluetooth_router
+from .bluetooth_schema import is_missing_bluetooth_schema
 from .bluetooth_scene import bluetooth_history, merge_live_payload, scene_bluetooth_anchors, scene_bluetooth_objects
 from .calibration_service import camera_calibration as proxy_camera_calibration, scene_registration as proxy_scene_registration, service_status as proxy_calibration_status
 from .camera_io import CameraSnapshotError, fetch_camera_calibration, fetch_camera_snapshot, request_camera_frame, request_camera_video, update_camera_runtime
 from .camera_service import update_camera_resource
 from .contracts import normalize_resource
 from .mqtt_commands import notify_camera_change, notify_config_change
-from .database import Event, Heartbeat, Incident, Observation, Resource, sessions
+from .database import Event, Heartbeat, Incident, Observation, Resource, missing_native_schema, sessions
 from .hierarchy import cascade_scene_links, child_metadata_for_parent, child_to_dict, create_child_link, resolve_child_link, transform_dict, update_child_link
 from .intrinsics import calculate_camera_intrinsics
 from .keycloak_admin import TOPIC_TEMPLATES, acl_check, create_user as keycloak_create_user, delete_user as keycloak_delete_user, get_service_identity, get_user as keycloak_get_user, list_service_identities, list_users as keycloak_list_users, update_user as keycloak_update_user
@@ -1125,17 +1127,28 @@ def scene_bundle(scene_id: str, p=Depends(current_principal), db=Depends(db_dep)
   result["child_regions"] = child_meta["regions"]
   result["child_tripwires"] = child_meta["tripwires"]
   result["child_sensors"] = child_meta["sensors"]
-  result["bluetooth_anchors"] = scene_bluetooth_anchors(db, scene_id)
+  anchors, unavailable = _optional_scene_bluetooth(db, scene_bluetooth_anchors, scene_id)
+  result["bluetooth_anchors"] = anchors
+  if unavailable:
+    result["bluetooth_status"] = "unavailable"
   return result
+
+
+def _optional_scene_bluetooth(db, fetch, scene_id, **kwargs):
+  """Preserve already-read scene data if an optional Bluetooth schema is missing."""
+  try:
+    return fetch(db, scene_id, **kwargs), False
+  except DBAPIError as error:
+    if not is_missing_bluetooth_schema(error):
+      raise
+    # These are read-only requests. On PostgreSQL the failed statement aborts
+    # the transaction; rollback before returning the already-built vision data.
+    db.rollback()
+    return [], True
 
 
 def _live_payload_for_scene(db, scene_id: str, p: Principal):
   row = _latest_scene_observation(db, scene_id)
-  bluetooth_objects = scene_bluetooth_objects(
-      db,
-      scene_id,
-      include_assignment_label=bool(p.is_admin),
-  )
   if row:
     payload = dict(row.payload or {})
     payload["scene_id"] = scene_id
@@ -1143,7 +1156,12 @@ def _live_payload_for_scene(db, scene_id: str, p: Principal):
     payload["stale"] = _age_seconds(row.observed_at) > 5
   else:
     payload = {"id": scene_id, "scene_id": scene_id, "objects": [], "stale": True}
+  bluetooth_objects, unavailable = _optional_scene_bluetooth(
+      db, scene_bluetooth_objects, scene_id, include_assignment_label=bool(p.is_admin),
+  )
   merged = merge_live_payload(payload, bluetooth_objects)
+  if unavailable:
+    merged["bluetooth"].update({"status": "unavailable", "stale": True})
   if bluetooth_objects:
     latest_bt = max(str(item.get("timestamp") or "") for item in bluetooth_objects)
     merged["bluetooth"]["latest_observed_at"] = latest_bt
@@ -1880,7 +1898,15 @@ def media(path: str, p=Depends(current_principal), db=Depends(db_dep)):
 
 @app.get("/api/v1/health")
 def api_health(db=Depends(db_dep)):
-  db.execute(select(1))
+  try:
+    if missing_native_schema(db.connection()):
+      return JSONResponse(status_code=503, content={
+          "status": "unavailable", "ready": False, "database": "schema_incomplete",
+      })
+  except SQLAlchemyError:
+    return JSONResponse(status_code=503, content={
+        "status": "unavailable", "ready": False, "database": "unavailable",
+    })
   return {"status": "ok", "ready": True, "database": "connected"}
 
 

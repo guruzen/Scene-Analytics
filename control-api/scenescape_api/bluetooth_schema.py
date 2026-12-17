@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from sqlalchemy import inspect, select
+from sqlalchemy.exc import DBAPIError
 
 from .database import (
     BluetoothAnchor,
@@ -146,6 +147,18 @@ def bluetooth_all_table_names() -> tuple[str, ...]:
       *BT11_TABLES,
   )
   return tuple(table.name for table in tables)
+
+
+def is_missing_bluetooth_schema(error: DBAPIError) -> bool:
+  """Recognize missing Bluetooth relations/columns, never unrelated DB failures."""
+  original = error.orig
+  message = str(original).lower()
+  if getattr(original, "sqlstate", None) in {"42P01", "42703"}:
+    # psycopg's UndefinedTable/UndefinedColumn; only Bluetooth SQL is optional.
+    return "native_bluetooth_" in message and "native_bluetooth_" in str(error.statement or "")
+  # SQLite is used for local development and API regression tests.
+  missing = "no such table:" in message or "no such column:" in message
+  return missing and "native_bluetooth_" in message
 
 
 def downgrade_all_bluetooth(engine, *, allow_data_loss: bool = False) -> None:

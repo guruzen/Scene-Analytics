@@ -29,6 +29,7 @@ from .database import (
     Observation,
     Resource,
     get_engine,
+    missing_native_schema,
     sessions,
 )
 from .bluetooth_schema import upgrade_bt01, upgrade_bt02, upgrade_bt06, upgrade_bt07, upgrade_bt08, upgrade_bt10, upgrade_bt11
@@ -88,18 +89,23 @@ def worker_health(*, ready: bool) -> None:
 
 def migrate():
   engine = get_engine()
-  Base.metadata.create_all(engine)
-  upgrade_bt01(engine)
-  upgrade_bt02(engine)
-  upgrade_bt06(engine)
-  upgrade_bt07(engine)
-  upgrade_bt08(engine)
-  upgrade_bt10(engine)
-  upgrade_bt11(engine)
-  # create_all() does not retrofit constraints on an existing native database.
-  # Refuse to add the uniqueness guard if an earlier build already created
-  # duplicate logical resources; silently deleting either row would lose data.
   with engine.begin() as connection:
+    # Compose serves directly; Helm may also run a migration init container.
+    # Serialize their check-first DDL using one PostgreSQL transaction/connection.
+    if engine.dialect.name == "postgresql":
+      connection.execute(text("SELECT pg_advisory_xact_lock(:key)"),
+                         {"key": 0x5343454E454E4154})
+    Base.metadata.create_all(connection)
+    upgrade_bt01(connection)
+    upgrade_bt02(connection)
+    upgrade_bt06(connection)
+    upgrade_bt07(connection)
+    upgrade_bt08(connection)
+    upgrade_bt10(connection)
+    upgrade_bt11(connection)
+    # create_all() does not retrofit constraints on an existing native database.
+    # Refuse to add the uniqueness guard if an earlier build already created
+    # duplicate logical resources; silently deleting either row would lose data.
     duplicates = connection.execute(text(
         "SELECT kind, uid, COUNT(*) FROM native_resources GROUP BY kind, uid HAVING COUNT(*) > 1 LIMIT 1"
     )).first()
@@ -116,6 +122,9 @@ def migrate():
       connection.execute(text(
           "CREATE UNIQUE INDEX IF NOT EXISTS uq_native_resources_kind_uid ON native_resources (kind, uid)"
       ))
+    missing = missing_native_schema(connection)
+    if missing:
+      raise RuntimeError("Native database schema is incomplete: " + ", ".join(missing))
 
 
 def seed(path):
@@ -155,6 +164,9 @@ def reset(path=None):
 
 
 def serve():
+  # Reconcile the existing database on every normal API startup, not just
+  # initial installation. Never listen if the non-destructive migration fails.
+  migrate()
   port = int(os.getenv("API_PORT", "8443"))
   cert = os.getenv("API_TLS_CERT")
   key = os.getenv("API_TLS_KEY")

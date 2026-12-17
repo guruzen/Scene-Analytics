@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
+from sqlalchemy.exc import DBAPIError
 
 from .auth import Principal, browser_principal, service_principal
 from .bluetooth_calibration import calibration_public, geometry_report
@@ -17,6 +18,7 @@ from .bluetooth_survey import add_survey_sample, close_survey_point, coverage_di
 from .bluetooth_pipeline import runtime_diagnostics as pipeline_runtime_diagnostics
 from .bluetooth_operations import bluetooth_health_summary
 from .bluetooth_retention import BluetoothRetentionPolicy
+from .bluetooth_schema import is_missing_bluetooth_schema
 from .bluetooth_ingest import (
     MeasurementRejected,
     RangeEnvelope,
@@ -74,6 +76,15 @@ def db_dep():
   db = sessions()()
   try:
     yield db
+  except DBAPIError as error:
+    if not is_missing_bluetooth_schema(error):
+      raise
+    db.rollback()
+    raise HTTPException(
+        503,
+        detail={"code": "schema_incomplete",
+                "message": "Bluetooth database schema is unavailable. Check API migration and readiness."},
+    ) from error
   finally:
     db.close()
 

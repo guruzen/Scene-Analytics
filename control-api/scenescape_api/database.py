@@ -13,6 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    inspect,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -518,3 +519,19 @@ def get_engine():
 def sessions():
   get_engine()
   return _Session
+
+
+def missing_native_schema(connection) -> list[str]:
+  """Report mapped tables/columns missing from the current database schema."""
+  inspector = inspect(connection)
+  expected = Base.metadata.tables
+  existing = set(inspector.get_table_names())
+  missing = sorted(set(expected) - existing)
+  present = sorted(set(expected) & existing)
+  if present:
+    columns = inspector.get_multi_columns(filter_names=present)
+    for name in present:
+      actual = {column["name"] for column in columns.get((None, name), [])}
+      missing.extend(f"{name}.{column.name}" for column in expected[name].columns
+                     if column.name not in actual)
+  return missing

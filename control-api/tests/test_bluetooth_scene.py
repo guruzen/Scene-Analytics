@@ -368,3 +368,116 @@ def test_bt16_disabling_bluetooth_removes_live_overlay_without_deleting_history(
         )
     ).all()
   assert len(rows) == 1
+
+
+def _pre_bluetooth_database(database):
+  from scenescape_api.bluetooth_schema import downgrade_all_bluetooth
+
+  # Simulate a populated pre-Bluetooth installation in this disposable database.
+  downgrade_all_bluetooth(database.get_engine())
+  vision = {"id": "old-scene", "objects": [{"id": "vision-1", "translation": [1, 2, 0]}]}
+  with database.sessions()() as db:
+    db.add(Resource(kind="scene", uid="old-scene", revision=1,
+                    payload={"uid": "old-scene", "name": "Existing scene"}))
+    db.add(Observation(scene_id="old-scene", topic="scenescape/data/scene/old-scene",
+                       observed_at=datetime.now(timezone.utc), payload=vision))
+    db.commit()
+  return vision
+
+
+def test_bt_upgrade_serve_migrates_existing_database_before_listening(api, monkeypatch):
+  """BT-UPGRADE-AC1: a normal API restart repairs an old database without data loss."""
+  from scenescape_api import cli
+  from scenescape_api.bluetooth_schema import bluetooth_all_table_names
+  from sqlalchemy import inspect
+
+  client, database = api
+  vision = _pre_bluetooth_database(database)
+  calls = []
+
+  def listen(app, **kwargs):
+    tables = set(inspect(database.get_engine()).get_table_names())
+    assert set(bluetooth_all_table_names()) <= tables
+    calls.append(app)
+
+  monkeypatch.setattr(cli.uvicorn, "run", listen)
+  cli.serve()
+  assert client.get("/api/v1/health").status_code == 200
+  assert client.get("/api/v2/bluetooth/anchors", headers=_headers()).status_code == 200
+  assert client.get("/api/v2/scenes/old-scene/live", headers=_headers()).json()["objects"] == vision["objects"]
+  assert client.get("/api/v2/scenes/old-scene/bundle", headers=_headers()).json()["scene"]["name"] == "Existing scene"
+
+  # A second restart is safe even after Bluetooth commissioning and tracking.
+  _seed_scene(database)
+  cli.serve()
+  assert len(calls) == 2
+  live = client.get("/api/v2/scenes/scene-a/live", headers=_headers())
+  assert live.status_code == 200
+  assert live.json()["objects"][0]["id"] == "bt:tag-a"
+
+
+def test_bt_upgrade_unmigrated_schema_reports_not_ready_and_preserves_vision(api):
+  """BT-UPGRADE-AC2/AC3: schema drift is visible, but optional overlays cannot hide vision."""
+  client, database = api
+  vision = _pre_bluetooth_database(database)
+  health = client.get("/api/v1/health")
+  assert health.status_code == 503
+  assert health.json()["ready"] is False
+  assert client.get("/healthz").status_code == 200
+
+  live = client.get("/api/v2/scenes/old-scene/live", headers=_headers())
+  assert live.status_code == 200
+  assert live.json()["objects"] == vision["objects"]
+  assert live.json()["bluetooth"]["status"] == "unavailable"
+  assert live.json()["bluetooth"]["stale"] is True
+
+  bundle = client.get("/api/v2/scenes/old-scene/bundle", headers=_headers())
+  assert bundle.status_code == 200
+  assert bundle.json()["bluetooth_anchors"] == []
+  assert bundle.json()["bluetooth_status"] == "unavailable"
+
+  anchors = client.get("/api/v2/bluetooth/anchors", headers=_headers())
+  assert anchors.status_code == 503
+  assert anchors.json()["detail"]["code"] == "schema_incomplete"
+
+
+def test_bt_upgrade_migration_failure_prevents_api_start(api, monkeypatch):
+  """BT-UPGRADE-AC2: an unsuccessful startup migration must not expose the API."""
+  from scenescape_api import cli
+
+  def failed_migration():
+    raise RuntimeError("migration failed")
+
+  monkeypatch.setattr(cli, "migrate", failed_migration)
+  monkeypatch.setattr(cli.uvicorn, "run", lambda *args, **kwargs: pytest.fail("API started"))
+  with pytest.raises(RuntimeError, match="migration failed"):
+    cli.serve()
+
+
+def test_bt_upgrade_incompatible_existing_column_is_not_silently_accepted(api):
+  """BT-UPGRADE-AC2: create_all cannot repair missing columns in existing tables."""
+  from sqlalchemy import text
+  from scenescape_api.cli import migrate
+
+  client, database = api
+  with database.get_engine().begin() as connection:
+    connection.execute(text("ALTER TABLE native_bluetooth_tracked_positions DROP COLUMN provenance"))
+  assert client.get("/api/v1/health").status_code == 503
+  with pytest.raises(RuntimeError, match="native_bluetooth_tracked_positions.provenance"):
+    migrate()
+
+
+def test_bt_upgrade_postgres_error_classification_does_not_mask_other_failures():
+  """BT-UPGRADE-AC3: distinguish Bluetooth schema drift from other database errors."""
+  from psycopg.errors import UndefinedTable, UndefinedColumn, ConnectionFailure
+  from sqlalchemy.exc import ProgrammingError
+  from scenescape_api.bluetooth_schema import is_missing_bluetooth_schema
+
+  sql = "SELECT native_bluetooth_tracked_positions.scene_id FROM native_bluetooth_tracked_positions"
+  missing_table = UndefinedTable('relation "native_bluetooth_tracked_positions" does not exist')
+  missing_column = UndefinedColumn('column native_bluetooth_tracked_positions.scene_id does not exist')
+  other_table = UndefinedTable('relation "native_resources" does not exist')
+  assert is_missing_bluetooth_schema(ProgrammingError(sql, {}, missing_table))
+  assert is_missing_bluetooth_schema(ProgrammingError(sql, {}, missing_column))
+  assert not is_missing_bluetooth_schema(ProgrammingError(sql, {}, other_table))
+  assert not is_missing_bluetooth_schema(ProgrammingError(sql, {}, ConnectionFailure("connection failed")))
