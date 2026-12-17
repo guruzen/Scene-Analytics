@@ -26,6 +26,22 @@ Select the type of change your PR introduces:
 - [ ] 🧪 **Tests**
 - [ ] 🚂 **CI**
 
+## 🚦 Change Class
+
+Select one (see [`docs/sdlc/change-classification.md`](../docs/sdlc/change-classification.md)) and give the reason:
+
+- [ ] **C0** – Trivial: no behavior change
+- [ ] **C1** – Standard: contained change in one service, no contract change
+- [ ] **C2** – Significant: new feature, cross-service, contract, dependency or deployment change
+- [ ] **C3** – Critical: security, data, breaking, CI/CD or licensing change
+
+Reason:
+
+<!--
+For C2/C3, link what applies: spec (docs/specs/), ADR (docs/adr/), plan (.github/plans/),
+threat model, and evidence record (.github/evidence/).
+-->
+
 ## 🧪 Testing Scenarios
 
 Describe how the changes were tested and how reviewers can test them too:

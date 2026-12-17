@@ -4,6 +4,16 @@ Scenescape is a microservice-based spatial awareness framework for multimodal se
 
 **Current Version**: Read from `version.txt` at repository root
 
+## SDLC Gate (Always-On, Critical)
+
+Before planning or implementing any change (anything but a read-only question):
+
+1. Load `.github/skills/sdlc/SKILL.md` and follow its procedure.
+2. Honor the hard limits and stop-and-ask triggers in `docs/sdlc/agent-guardrails.md` for the whole task.
+3. State the change class (C0–C3, from `docs/sdlc/change-classification.md`) and its reason before planning.
+
+The process (lifecycle, Definition of Ready/Done, review, release, evidence) is canonical in `docs/sdlc/`; do not restate it here.
+
 ## Licensing Requirements (Critical - All Files)
 
 **CRITICAL - All files must include:**
@@ -29,6 +39,7 @@ Consult these based on the code you're working with:
 - **Makefile** (`.github/skills/makefile/SKILL.md`): Build system conventions
 - **Testing** (`.github/skills/testing/SKILL.md`): Test creation frameworks
 - **External-source adapters** (`.github/skills/external-source-adapter/SKILL.md`): Converter scripts for the Scene Controller `external_source` MQTT contract (read the skill before writing publishers)
+- **SDLC gate** (`.github/skills/sdlc/SKILL.md`): Change classification, guardrails, required artifacts and Definition of Done — load before planning or building (see SDLC Gate above)
 
 ### Skills Caching Strategy
 

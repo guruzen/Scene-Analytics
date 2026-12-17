@@ -3,6 +3,7 @@
 ## Table of Contents
 
 - [Code of Conduct](#code-of-conduct)
+- [Development Process](#development-process)
 - [Security](#security)
 - [Sign your work](#sign-your-work)
 - [License](#license)
@@ -10,6 +11,10 @@
 ## Code of Conduct
 
 This project and everyone participating in it are governed by the [`CODE_OF_CONDUCT`](CODE_OF_CONDUCT.md) document. By participating, you are expected to adhere to this code.
+
+## Development Process
+
+Changes follow the software development lifecycle in [`docs/sdlc/`](docs/sdlc/README.md). Start with the [change classification](docs/sdlc/change-classification.md), which decides what a change needs (specification, design record, tests, evidence and reviews) before it can merge. AI coding agents must also follow the [agent guardrails](docs/sdlc/agent-guardrails.md).
 
 ## Security
 
